@@ -19,6 +19,7 @@ export function buildEmail(name: string, results: Result[]) {
       r.checks.length > 0 && `   Check this yourself: ${r.checks.join("; ")}`,
       r.applyLink && `   Apply: ${r.applyLink}`,
       `   Source: ${r.source}`,
+      r.readOn && `   Rules read on: ${r.readOn}`,
     ]
       .filter(Boolean)
       .join("\n"),

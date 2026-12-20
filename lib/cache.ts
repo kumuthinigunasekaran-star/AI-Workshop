@@ -39,12 +39,18 @@ const cache = async () => (await getDb()).collection<Keyed>("scholarship_cache")
 export async function readCatalogue(now = new Date()): Promise<Catalogue> {
   const docs = await (await cache()).find().toArray();
   const run = docs.find((d) => d._id === RUN_ID) as unknown as Run | undefined;
-  const pages = docs.filter((d) => d._id !== RUN_ID);
+  // Fresh counts from the start of a successful run, so every page it read is still under 24 hours old.
+  const fresh = !!run?.completedAt && now.getTime() - run.startedAt.getTime() < DAY_MS;
+  // After a successful refresh, older pages are ones the search no longer returned or could not be
+  // re-read. Without one, they are all we have, and each result carries the date it was read.
+  const pages = docs.filter(
+    (d) => d._id !== RUN_ID && (!fresh || now.getTime() - (d.fetchedAt as Date).getTime() < DAY_MS),
+  );
   const times = pages.map((d) => (d.fetchedAt as Date).getTime());
   return {
-    items: pages.map((d) => ({ url: d._id, rules: d.rules as Rules })),
+    items: pages.map((d) => ({ url: d._id, rules: d.rules as Rules, fetchedAt: d.fetchedAt as Date })),
     updatedAt: times.length ? new Date(Math.max(...times)) : null,
-    fresh: !!run?.completedAt && now.getTime() - run.completedAt.getTime() < DAY_MS,
+    fresh,
     incomplete: !!run && (run.failed > 0 || run.searchFailures > 0),
   };
 }
@@ -85,17 +91,11 @@ const idle = (status: Progress["status"], stage: string): Progress => ({
   incomplete: false,
 });
 
-async function search(run: Run, now: Date) {
+async function search(run: Run) {
   const queries = SEARCH_QUERIES.slice(run.nextQuery, run.nextQuery + QUERIES_PER_BATCH);
   const settled = await Promise.allSettled(queries.map(searchTavily));
   run.nextQuery += queries.length;
 
-  const docs = await (await cache()).find().toArray();
-  const recent = new Set(
-    docs
-      .filter((d) => d._id !== RUN_ID && now.getTime() - (d.fetchedAt as Date).getTime() < DAY_MS)
-      .map((d) => d._id),
-  );
   for (const result of settled) {
     if (result.status === "rejected") {
       run.searchFailures++;
@@ -105,7 +105,7 @@ async function search(run: Run, now: Date) {
     for (const page of result.value) {
       if (!isTrustedUrl(page.url) || run.seen.includes(page.url)) continue;
       run.seen.push(page.url);
-      if (!recent.has(page.url)) run.queue.push(page);
+      run.queue.push(page);
     }
   }
   run.total = run.queue.length;
@@ -143,7 +143,7 @@ export async function refreshBatch(now = new Date()): Promise<Progress> {
       };
     }
 
-    if (run.nextQuery < SEARCH_QUERIES.length) await search(run, now);
+    if (run.nextQuery < SEARCH_QUERIES.length) await search(run);
     else await extract(run, now);
 
     const finished = run.nextQuery >= SEARCH_QUERIES.length && run.queue.length === 0;

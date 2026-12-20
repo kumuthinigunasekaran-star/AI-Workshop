@@ -169,6 +169,7 @@ export default function Home() {
                       </div>
                     )}
                     <a href={r.source} target="_blank" rel="noreferrer">Source page</a>
+                    {r.readOn && <div className="note">Rules read on {r.readOn}</div>}
                   </article>
                 ))}
               </section>

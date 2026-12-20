@@ -1,10 +1,10 @@
-import { deadlineStatus, type DeadlineStatus } from "./deadline";
+import { deadlineStatus, todayInIndia, type DeadlineStatus } from "./deadline";
 import type { Rules } from "./extract";
 import { isTrustedUrl } from "./sources";
 import type { Student } from "./students";
 
 export type Verdict = "pass" | "fail" | "unknown";
-export type CachedRules = { url: string; rules: Rules };
+export type CachedRules = { url: string; rules: Rules; fetchedAt?: Date };
 export type Result = {
   name: string;
   provider: string;
@@ -15,6 +15,8 @@ export type Result = {
   checks: string[];
   source: string;
   applyLink: string | null;
+  /** The day, in India, that the source page was read. */
+  readOn: string | null;
 };
 
 const clean = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -211,6 +213,7 @@ export function matchOne(student: Student, item: CachedRules, now = new Date()):
     checks,
     source: url,
     applyLink: link && isTrustedUrl(link) ? link : null,
+    readOn: item.fetchedAt ? todayInIndia(item.fetchedAt) : null,
   };
 }
 

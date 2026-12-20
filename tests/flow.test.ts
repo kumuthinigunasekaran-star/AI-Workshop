@@ -84,10 +84,48 @@ describe("refresh", () => {
   });
 });
 
+describe("old pages", () => {
+  const old = "https://tn.gov.in/old";
+  const addOldPage = () =>
+    db.collection("scholarship_cache").updateOne(
+      { _id: old },
+      {
+        $set: {
+          fetchedAt: new Date("2026-12-17T06:00:00Z"),
+          rules: { ...extraction({ name: "Old", conditions: { gender: { value: "female", quote: "q" } } }), verified: ["gender"] },
+        },
+      },
+      { upsert: true },
+    );
+
+  it("leaves them out after a successful refresh", async () => {
+    await addOldPage();
+    expect((await refreshAll()).status).toBe("done");
+    const { items } = await readCatalogue(now);
+    expect(items.map((i) => i.url).sort()).toEqual(urls);
+  });
+
+  it("keeps them, with their date, when the refresh fails", async () => {
+    await addOldPage();
+    down = ["api.tavily.com"];
+    expect((await refreshAll()).status).toBe("failed");
+    const { items, fresh } = await readCatalogue(now);
+    expect(fresh).toBe(false);
+    expect(matchAll(student, items, now)).toMatchObject([{ source: old, readOn: "2026-12-17" }]);
+  });
+
+  it("expires a run 24 hours after it started", async () => {
+    await refreshAll();
+    const at = (hours: number) => new Date(now.getTime() + hours * 3600 * 1000);
+    expect((await readCatalogue(at(23))).fresh).toBe(true);
+    expect((await readCatalogue(at(24))).fresh).toBe(false);
+  });
+});
+
 describe("email", () => {
   const result: Result = {
     name: "S", provider: "P", amount: null, deadline: null, status: "unknown",
-    reasons: [], checks: [], source: urls[0], applyLink: null,
+    reasons: [], checks: [], source: urls[0], applyLink: null, readOn: null,
   };
 
   it("previews without using the limit unless SEND_EMAILS is exactly true", async () => {
