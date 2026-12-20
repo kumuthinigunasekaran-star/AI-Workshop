@@ -28,4 +28,6 @@ The routes ask for up to 60 seconds; confirm your plan allows it.
 - One scholarship per page; list pages are discarded.
 - A Class 12 rule given as a percentage of marks is "check this yourself", as records hold a percentile.
 - Duplicate pages with deadlines over 180 days apart are different cycles; the older one is ignored.
+- A deadline or income limit is used only if code can read the same figure from its quote. Otherwise
+  the deadline is "unknown" and the income rule is "check this yourself".
 - A state category (BC, MBC) against a central "OBC" rule is "check this yourself".

@@ -185,7 +185,8 @@ const CHECKS: Record<string, Check> = {
 export function matchOne(student: Student, item: CachedRules, now = new Date()): Result | null {
   const { rules, url } = item;
   if (!rules.is_scholarship || !rules.open_to_engineering || !isTrustedUrl(url)) return null;
-  if (rules.verified.every((k) => k === "deadline")) return null;
+  const mismatched = rules.mismatched ?? [];
+  if (rules.verified.every((k) => k === "deadline") && !mismatched.length) return null;
 
   const reasons: string[] = [];
   const checks: string[] = [];
@@ -193,7 +194,10 @@ export function matchOne(student: Student, item: CachedRules, now = new Date()):
     if (!c) continue;
     const { label, judge, show } = CHECKS[key];
     const basis = "basis" in c ? (c.basis as Basis) : null;
-    const text = `${label}: ${show(c.value as never, basis)}`;
+    // Never repeat a figure the quote does not support; show the page's own words instead.
+    const text = mismatched.includes(key)
+      ? `${label}: the page says "${c.quote}"`
+      : `${label}: ${show(c.value as never, basis)}`;
     const result = rules.verified.includes(key) ? judge(student, c.value as never, basis) : "unknown";
     if (result === "fail") return null;
     (result === "pass" ? reasons : checks).push(text);
@@ -233,7 +237,8 @@ function deadlineTime({ rules }: CachedRules): number | null {
  */
 function preferred(pages: CachedRules[]): CachedRules {
   const latest = Math.max(...pages.map((p) => deadlineTime(p) ?? -Infinity));
-  const conditions = (p: CachedRules) => p.rules.verified.filter((k) => k !== "deadline").length;
+  const conditions = (p: CachedRules) =>
+    p.rules.verified.filter((k) => k !== "deadline").length + (p.rules.mismatched?.length ?? 0);
   return pages
     .filter((p) => {
       const time = deadlineTime(p);
