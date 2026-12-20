@@ -31,7 +31,7 @@ const cases: [string, unknown, string, unknown, unknown][] = [
 
 describe("conditions", () => {
   it.each(cases)("%s: pass, fail and missing", (key, value, field, passing, failing) => {
-    const conditions = { [key]: { value, quote: "q" } };
+    const conditions = { [key]: { value, quote: "q", basis: "percentile" } };
     expect(run(conditions, { [field]: passing })?.reasons).toHaveLength(1);
     expect(run(conditions, { [field]: failing })).toBeNull();
     expect(run(conditions, { [field]: undefined })?.checks).toHaveLength(1);
@@ -47,6 +47,20 @@ describe("conditions", () => {
     for (const value of [["OBC"], ["Minority"]]) {
       expect(run({ categories: { value, quote: "q" } })?.checks).toHaveLength(1);
     }
+  });
+
+  it("lets a BCM student pass a BC rule, unless BCM is excluded", () => {
+    const bcm = { category: "BC(M)" };
+    expect(run({ categories: { value: ["BC", "MBC"], quote: "q" } }, bcm)?.reasons).toHaveLength(1);
+    expect(run({ categories: { value: ["BC excluding BCM"], quote: "q" } }, bcm)?.checks).toHaveLength(1);
+  });
+
+  it("never compares a percentile with a marks percentage", () => {
+    const s = { class12_percentile: 72 };
+    const rule = (basis?: string) => ({ min_class12: { value: 75, quote: "q", basis } });
+    expect(run(rule("percentile"), s)).toBeNull();
+    expect(run(rule("percentage"), s)?.checks).toEqual(["Class 12 score: at least 75% marks"]);
+    expect(run(rule(), s)?.checks).toHaveLength(1);
   });
 
   it("does not trust an implausible income limit", () => {
@@ -75,6 +89,28 @@ describe("conditions", () => {
     const items = [{ url, rules: thin }, { url: url + "2", rules: full }];
     expect(matchAll(student, items, now)).toEqual([]);
     expect(matchAll({ ...student, cgpa: 9.6 }, items, now)).toHaveLength(1);
+  });
+});
+
+describe("duplicates across cycles", () => {
+  const female = { value: "female", quote: "q" };
+  const page = (path: string, date: string | null, conditions: object) => ({
+    url: url + path,
+    rules: rules({ conditions, deadline: { date, quote: "q" } }),
+  });
+  const both = { gender: female, min_cgpa: { value: 8, quote: "q" } };
+
+  it("prefers the current cycle over a fuller old page", () => {
+    const items = [page("old", "2025-12-31", both), page("new", "2027-01-31", { gender: female })];
+    expect(matchAll(student, items, now)).toMatchObject([{ status: "open", deadline: "2027-01-31" }]);
+  });
+
+  it("keeps the fuller page within one cycle", () => {
+    const strict = { gender: female, min_cgpa: { value: 9.5, quote: "q" } };
+    for (const date of ["2027-01-15", null]) {
+      const items = [page("full", date, strict), page("thin", "2027-01-31", { gender: female })];
+      expect(matchAll(student, items, now)).toEqual([]);
+    }
   });
 });
 

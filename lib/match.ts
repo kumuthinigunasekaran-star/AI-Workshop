@@ -56,7 +56,10 @@ function matchCategory(student: unknown, allowed: string[]): Verdict {
   const mine = CATEGORY_ALIASES[clean(student)];
   if (!mine) return "unknown";
   const list = allowed.map((a) => CATEGORY_ALIASES[clean(a)] ?? "?");
-  if (list.includes(mine) || (mine === "sca" && list.includes("sc"))) return "pass";
+  // SCA is a sub-category of SC, and BCM of BC.
+  if (list.includes(mine) || (mine === "sca" && list.includes("sc")) || (mine === "bcm" && list.includes("bc"))) {
+    return "pass";
+  }
   // State BC/MBC lists do not map exactly onto the central OBC list, and EWS depends on a certificate.
   if (mine === "dnc" && list.includes("mbc")) return "unknown";
   if (BACKWARD.includes(mine) && list.includes("obc")) return "unknown";
@@ -99,9 +102,18 @@ function matchState(student: unknown, allowed: string[]): Verdict {
   return mine ? verdict(list.includes(mine)) : "unknown";
 }
 
-type Check = { label: string; judge: (s: Student, value: never) => Verdict; show: (value: never) => string };
+type Basis = "percentage" | "percentile" | null | undefined;
+type Check = {
+  label: string;
+  judge: (s: Student, value: never, basis: Basis) => Verdict;
+  show: (value: never, basis: Basis) => string;
+};
 
-const check = <T,>(label: string, judge: (s: Student, v: T) => Verdict, show: (v: T) => string): Check => ({
+const check = <T,>(
+  label: string,
+  judge: (s: Student, v: T, basis: Basis) => Verdict,
+  show: (v: T, basis: Basis) => string,
+): Check => ({
   label,
   judge: judge as Check["judge"],
   show: show as Check["show"],
@@ -134,7 +146,13 @@ const CHECKS: Record<string, Check> = {
     (v) => v.join(", "),
   ),
   min_cgpa: check<number>("CGPA", (s, v) => atLeast(s.cgpa, v, 10), (v) => `at least ${v}`),
-  min_class12: check<number>("Class 12 score", (s, v) => atLeast(s.class12_percentile, v, 100), (v) => `at least ${v}`),
+  // The record holds a percentile (a rank), which says nothing about a minimum percentage of marks.
+  min_class12: check<number>(
+    "Class 12 score",
+    (s, v, basis) => (basis === "percentile" ? atLeast(s.class12_percentile, v, 100) : "unknown"),
+    (v, basis) =>
+      basis === "percentile" ? `at least ${v} percentile` : basis === "percentage" ? `at least ${v}% marks` : `at least ${v}`,
+  ),
   max_family_income: check<number>(
     "Family income",
     (s, v) => {
@@ -172,8 +190,9 @@ export function matchOne(student: Student, item: CachedRules, now = new Date()):
   for (const [key, c] of Object.entries(rules.conditions)) {
     if (!c) continue;
     const { label, judge, show } = CHECKS[key];
-    const text = `${label}: ${show(c.value as never)}`;
-    const result = rules.verified.includes(key) ? judge(student, c.value as never) : "unknown";
+    const basis = "basis" in c ? (c.basis as Basis) : null;
+    const text = `${label}: ${show(c.value as never, basis)}`;
+    const result = rules.verified.includes(key) ? judge(student, c.value as never, basis) : "unknown";
     if (result === "fail") return null;
     (result === "pass" ? reasons : checks).push(text);
   }
@@ -195,19 +214,46 @@ export function matchOne(student: Student, item: CachedRules, now = new Date()):
   };
 }
 
+/** Deadlines closer together than this are treated as the same application cycle. */
+const SAME_CYCLE_MS = 180 * 24 * 3600 * 1000;
+
+/** The quoted, valid deadline as a timestamp, or null. */
+function deadlineTime({ rules }: CachedRules): number | null {
+  const date = rules.verified.includes("deadline") ? rules.deadline?.date : null;
+  return date && deadlineStatus(date) !== "unknown" ? Date.parse(date) : null;
+}
+
 /**
- * Duplicates (same name and provider) are merged before matching, keeping the page with the most
- * quoted conditions, so a thinner copy cannot show a scholarship that a fuller one rules out.
+ * Picks one page among duplicates. Pages from an earlier cycle are dropped first. Of the rest, the
+ * one with the most quoted conditions wins, so a thinner copy cannot show a scholarship that a
+ * fuller one rules out. Ties go to the later deadline.
  */
+function preferred(pages: CachedRules[]): CachedRules {
+  const latest = Math.max(...pages.map((p) => deadlineTime(p) ?? -Infinity));
+  const conditions = (p: CachedRules) => p.rules.verified.filter((k) => k !== "deadline").length;
+  return pages
+    .filter((p) => {
+      const time = deadlineTime(p);
+      return time === null || latest - time <= SAME_CYCLE_MS;
+    })
+    .sort(
+      (a, b) =>
+        conditions(b) - conditions(a) ||
+        (deadlineTime(b) ?? 0) - (deadlineTime(a) ?? 0) ||
+        a.url.localeCompare(b.url),
+    )[0];
+}
+
+/** Duplicates (same name and provider) are merged before matching. */
 export function matchAll(student: Student, items: CachedRules[], now = new Date()): Result[] {
-  const best = new Map<string, CachedRules>();
-  for (const item of [...items].sort((a, b) => a.url.localeCompare(b.url))) {
+  const groups = new Map<string, CachedRules[]>();
+  for (const item of items) {
     if (!item.rules.is_scholarship || !item.rules.open_to_engineering) continue;
     const key = `${clean(item.rules.name)}|${clean(item.rules.provider)}`;
-    const current = best.get(key);
-    if (!current || item.rules.verified.length > current.rules.verified.length) best.set(key, item);
+    groups.set(key, [...(groups.get(key) ?? []), item]);
   }
-  return [...best.values()]
+  const best = [...groups.values()].map(preferred);
+  return best
     .map((item) => matchOne(student, item, now))
     .filter((r): r is Result => r !== null)
     .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999") || a.name.localeCompare(b.name));

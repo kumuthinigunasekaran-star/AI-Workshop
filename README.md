@@ -23,7 +23,9 @@ The routes ask for up to 60 seconds; confirm your plan allows it.
 
 ## Choices made where the plan was silent
 
-- Duplicate pages are merged before matching, keeping the one with the most quoted conditions.
+- Duplicate pages from the same cycle are merged, keeping the one with the most quoted conditions.
 - A page needs at least one quoted condition to be listed.
 - One scholarship per page; list pages are discarded.
+- A Class 12 rule given as a percentage of marks is "check this yourself", as records hold a percentile.
+- Duplicate pages with deadlines over 180 days apart are different cycles; the older one is ignored.
 - A state category (BC, MBC) against a central "OBC" rule is "check this yourself".

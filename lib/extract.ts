@@ -16,7 +16,7 @@ Reply with one JSON object only:
    "courses": {"value": string[], "quote": string}|null,    // allowed courses or departments
    "years": {"value": number[], "quote": string}|null,      // allowed years of study, 1-4
    "min_cgpa": {"value": number, "quote": string}|null,     // on a 10 point scale
-   "min_class12": {"value": number, "quote": string}|null,  // minimum Class 12 percentage or percentile
+   "min_class12": {"value": number, "basis": "percentage"|"percentile", "quote": string}|null,  // minimum Class 12 marks (percentage) or rank (percentile; "top 20 percentile" is 80)
    "max_family_income": {"value": number, "quote": string}|null,  // rupees per year
    "categories": {"value": string[], "quote": string}|null, // e.g. SC, ST, BC, MBC, OBC, OC, Minority, EWS
    "gender": {"value": "female"|"male", "quote": string}|null,
@@ -30,6 +30,7 @@ Reply with one JSON object only:
 }
 Rules: every "quote" is copied exactly, character for character, from the page text.
 Use null when the page does not state a condition. Never guess.
+If a category is allowed with an exception, keep the exception in the value, for example "BC excluding BCM".
 If a rule has alternatives or exceptions that the fields cannot express (for example different income limits per category), leave that field null and put the rule in other_conditions.`;
 
 export function extractRules(page: Page): Promise<Extraction> {

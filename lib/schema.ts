@@ -17,7 +17,9 @@ export const extractionSchema = z.object({
     courses: condition(z.array(z.string()).min(1)),
     years: condition(z.array(z.number().int()).min(1)),
     min_cgpa: condition(z.number()),
-    min_class12: condition(z.number()),
+    min_class12: z
+      .object({ value: z.number(), quote, basis: z.enum(["percentage", "percentile"]).nullish().catch(null) })
+      .nullish(),
     max_family_income: condition(z.number().positive()),
     categories: condition(z.array(z.string()).min(1)),
     gender: condition(z.enum(["female", "male"])),
